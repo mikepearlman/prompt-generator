@@ -1,0 +1,442 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OATS Prompt Lab</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { inter: ['Inter', 'sans-serif'] },
+          colors: { accent: '#ff2d55' }
+        }
+      }
+    }
+  </script>
+  <style>
+    :root { color-scheme: dark; }
+    body { background: #0a0a0a; font-family: Inter, sans-serif; }
+    .glass { background: rgba(255,255,255,.03); backdrop-filter: blur(8px); border: 1px solid rgba(255,255,255,.08); }
+    .pill { transition: all .2s ease; }
+    .pill:hover { transform: translateY(-1px); }
+    .selected-pill { background: #ff2d55; color: #fff; border-color: #ff2d55; box-shadow: 0 0 0 3px rgba(255,45,85,.2); }
+    .section-card { transition: all .25s ease; }
+    .section-card:hover { border-color: rgba(255,45,85,.45); }
+    .json-pane { scrollbar-width: thin; }
+  </style>
+</head>
+<body class="text-zinc-100 min-h-screen">
+  <div class="max-w-[1700px] mx-auto p-4 md:p-6">
+    <header class="mb-4 md:mb-6">
+      <div class="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+        <div>
+          <h1 class="text-2xl md:text-4xl font-extrabold tracking-tight">OATS Prompt Lab</h1>
+          <p class="text-zinc-400 text-sm md:text-base">Build high-realism persona JSON with progressive disclosure controls.</p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button id="randomAllBtn" class="px-4 py-2 rounded-xl bg-accent hover:bg-pink-500 transition font-semibold">🎲 Randomize All</button>
+          <button id="copyBtn" class="px-4 py-2 rounded-xl glass hover:border-accent/60 transition">Copy JSON</button>
+          <button id="saveBtn" class="px-4 py-2 rounded-xl glass hover:border-accent/60 transition">Save Persona</button>
+          <select id="loadPersona" class="px-3 py-2 rounded-xl glass bg-transparent border border-white/10 focus:outline-none focus:ring-2 focus:ring-accent/40">
+            <option value="">Load Persona…</option>
+          </select>
+        </div>
+      </div>
+    </header>
+
+    <div class="grid grid-cols-1 xl:grid-cols-2 gap-4 md:gap-6">
+      <section class="glass rounded-2xl p-3 md:p-4 h-[76vh] md:h-[82vh] overflow-hidden">
+        <div id="categoryNav" class="flex gap-2 overflow-x-auto pb-3 mb-3 border-b border-white/10"></div>
+        <div id="leftPanel" class="h-[calc(100%-58px)] overflow-y-auto pr-1 space-y-3"></div>
+      </section>
+
+      <section class="glass rounded-2xl p-3 md:p-4 h-[76vh] md:h-[82vh] flex flex-col">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-lg md:text-xl font-semibold">Live JSON Preview</h2>
+          <span id="flawBadge" class="text-xs px-2 py-1 rounded-full bg-red-500/20 border border-red-400/50 text-red-300">Flaw required</span>
+        </div>
+        <pre id="jsonOut" class="json-pane flex-1 overflow-auto text-xs md:text-sm bg-black/40 border border-white/10 rounded-xl p-3"></pre>
+      </section>
+    </div>
+  </div>
+
+  <div id="toast" class="fixed bottom-5 right-5 px-4 py-2 rounded-xl bg-accent text-white font-semibold opacity-0 translate-y-2 transition-all duration-300 pointer-events-none">Copied</div>
+
+  <script>
+    const DB = {
+      ethnicity: {
+        label:'Ethnicity / Heritage', multi: true, max: 3,
+        options:[
+          'Japanese','Korean','Filipina','Thai','Southeast Asian','Chinese','Vietnamese','Native Hawaiian','Samoan-Hawaiian',
+          'Black/African American','West African','Nigerian','Barbadian-Black','Ethiopian-Moroccan','Irish-Ghanian','Jamaican',
+          'Latina','Mexican-Italian','Mexican-Puerto Rican','Cuban-White','Mixed Latina','Brazilian','Dominican','Colombian','Peruvian','Oaxacan',
+          'Nordic/Scandinavian','Eastern European','Italian','British','Australian','White-Jewish','French','German','Swedish','Polish','Greek-Indian',
+          'Arab/Middle Eastern','Indian','Biracial/Mixed heritage'
+        ]
+      },
+      age: { label:'Age Range', options:['18-21','22-25','26-30','31-35','36+'] },
+      bodyType: { label:'Body Type', options:['Petite','Slim','Athletic','Slim-Curvy','Hourglass','Curvy-Athletic','Voluptuous/Thick','Lean-Athletic','Toned'] },
+      height: { label:'Height', options:["5'0\"-5'3\" (Petite)","5'4\"-5'6\" (Average)","5'7\"-5'9\" (Tall)","5'10\"+ (Model)"] },
+      faceShape: { label:'Face Shape', options:['Heart','Oval','Square','Diamond','Round','Long'] },
+      facial: {
+        label:'Facial Features', sub:true,
+        fields:{
+          nose:['Button','Roman','Aquiline','Snub','Wide','Upturned'],
+          eyeShape:['Almond','Upturned','Downturned','Hooded','Round','Monolid','Doe Eyes','Fox-Eye'],
+          eyeColor:['Hazel','Ice Blue','Emerald Green','Amber','Brown','Heterochromia'],
+          lipShape:['Full','Pouty','Thin','Bee-Stung','Asymmetrical'],
+          smile:['Perfect','Slight Gap','Crooked','One Snaggle','Braces'],
+          expression:['Smize','Smirk','Intense','Soft','Quirky (one brow raised)','Deadpan']
+        }
+      },
+      skin: {
+        label:'Skin Tone & Texture', sub:true,
+        fields:{
+          tone:['Porcelain/Ivory','Light-Medium','Olive','Warm Tawny','Caramel','Golden','Deep Mahogany','Sun-Kissed'],
+          texture:['Flawless Glass','Dewy','Sun-Kissed with Freckles','Minor Imperfections','Ultra-Detailed Texture']
+        }
+      },
+      hair: {
+        label:'Hair', sub:true,
+        fields:{
+          color:['Platinum/Icy Blonde','Honey Blonde','Ash Brown','Jet Black/Raven','Auburn/Chestnut','Pastel Pink','Lavender','Midnight Blue','Silver-Blue Holographic','Two-Toned Purple/Black','Silver-Grey','Neon Green','Teal','Violet','Redhead','Split-Dye'],
+          style:['Long Wavy','Sleek Bob','Box Braids','Space Buns','Messy Bun','High Ponytail','Natural 4C Coils','Wolf-Cut','Mohawk','Dreads','Vintage Waves','Buzz Cut','Ringlets','Pixie','Shoulder Length'],
+          texture:['Straight (1A)','Wavy (2C)','Curly (3B)','Coily (4C)','Kinky','Textured'],
+          accents:['None','Crystal Clips','Dried Flowers','LED/RGB Pins']
+        }
+      },
+      clothing: { label:'Clothing Style', options:['Casual/Everyday','Lingerie/Intimate','Swimwear','Gym/Athletic','Dressed Up/Glam','Streetwear','Cottagecore','Cyberpunk/Techwear','Goth/Alternative','Professional','Cosplay/Fantasy'] },
+      accessories: { label:'Accessories Level', options:['None','Minimal (1-2 items)','Some (3-4 items)','Loaded (5+ statement pieces)'] },
+      piercings: { label:'Piercings', options:['None','Subtle (nose stud, small earrings)','Moderate (septum, multiple ear)','Heavy (facial piercings, industrial bar, snake bites)'] },
+      tattoos: {
+        label:'Tattoos', sub:true,
+        fields:{
+          amount:['None','One Small','A Few','Sleeves/Heavy'],
+          style:['Fine-Line','Traditional','Blackwork','Watercolor','Anime','Geometric']
+        }
+      },
+      flaw: {
+        label:'Flaw (Required ⭐)', required:true, multi:true,
+        options:['Slightly crooked tooth','One eye 2mm higher','Tiny eyebrow scar','Faint acne scars','Beauty mark cluster','Gap teeth','One dimple only','Faint stretch marks','Dark undereye circles','Visible crooked teeth','Subtle lazy eye','Burn scar (shoulder/collarbone)','Surgical scar (ribs)','Port-wine birthmark (neck)','Healed cleft lip scar','Vitiligo patches','Large facial burn scar','Missing finger/part','Prominent facial asymmetry','Overbite','Redness on cheeks','Pimple/acne patch'],
+        intensity:['Subtle','Moderate','Prominent']
+      },
+      scenery: { label:'Scenery / Location', options:['Car Selfie (passenger seat, golden hour)','Bathroom Mirror Selfie','Bedroom Selfie','Beach/Pool','Gym/Fitness','Coffee Shop','Rooftop/Balcony','Street/Urban','Nature/Outdoors','Studio/Professional','Party/Nightlife','Cozy Home (couch, bed)'] },
+      photoStyle: { label:'Photo Style', options:['iPhone Selfie (raw, casual, slight grain)','Mirror Selfie (bathroom/bedroom)','Professional Studio (85mm f/1.4, 3-point lighting)','Candid/Paparazzi (caught off-guard)','Film Camera (Kodak Portra 400, grain)','Instagram Aesthetic (curated but natural)','TikTok/Vertical Video Still (9:16)','Polaroid/Retro'] },
+      mood: { label:'Mood / Expression', options:['Playful','Sultry','Innocent','Confident','Candid/Caught-Off-Guard','Mysterious','Intense','Chill/Relaxed'] },
+      aesthetic: { label:'Aesthetic / Vibe Archetype', options:['Goth','E-Girl','Soft-Girl','Cottagecore','Streetwear','Y2K','Cyberpunk','Kawaii','Dark Academia','Barbie','Bohemian','Corporate Chic','Party Girl','Vintage Noir','Punk','Mermaid-core','Tradwife','Rich Mom','Raver'] }
+    }
+
+    const cameraStacks = {
+      'iPhone Selfie (raw, casual, slight grain)': 'raw iPhone 15 Pro selfie, slight motion blur, film grain, imperfect framing',
+      'Mirror Selfie (bathroom/bedroom)': 'phone mirror capture, handheld framing, mixed practical lighting, slight lens smudge realism',
+      'Professional Studio (85mm f/1.4, 3-point lighting)': 'shot on Sony A7III, 85mm f/1.4 lens, three-point lighting setup, shallow depth of field',
+      'Candid/Paparazzi (caught off-guard)': 'long-lens candid capture, compressed perspective, abrupt framing, ambient mixed light',
+      'Film Camera (Kodak Portra 400, grain)': 'shot on Kodak Portra 400, film grain, soft focus, warm nostalgic tones',
+      'Instagram Aesthetic (curated but natural)': 'clean social framing, natural window light, realistic retouch restraint',
+      'TikTok/Vertical Video Still (9:16)': 'vertical 9:16 still frame, rolling shutter micro blur, mobile sensor texture',
+      'Polaroid/Retro': 'instant film rendering, faded corners, analog exposure rolloff',
+      cinematic: 'shot on RED Raptor, ARRI Alexa 35, Cooke S4 40mm lens'
+    };
+
+    const envStacks = {
+      'Bathroom Mirror Selfie': ['cluttered counter','shampoo bottles','water drops on mirror','fluorescent lighting'],
+      'Car Selfie (passenger seat, golden hour)': ['dirty windshield','sun visor visible','seatbelt visible','dashboard reflection'],
+      'Bedroom Selfie': ['unmade bed visible','clothes on chair','phone charger cord'],
+      'Cozy Home (couch, bed)': ['soft household clutter','wrinkled throw blanket','ambient lamp falloff']
+    };
+
+    const antiAI = 'raw photo, imperfect skin texture, real human proportions, pores visible, slight motion blur, natural daylight, candid moment, film grain';
+    const negativeBlock = '-no plastic appearance, -no perfectly symmetrical face, -no airbrushed skin, -no artificial lighting, -no perfect teeth, -no blurred blemishes, -no perfect makeup, -no Instagram filter look, -no perfect eyebrows, -no overly posed expression';
+    const godStack = 'maximum cinematic realism, zero AI sheen, studio grade authenticity';
+
+    const state = {
+      ethnicity: [], age:'22-25', bodyType:'Athletic', height:"5'4\"-5'6\" (Average)", faceShape:'Oval',
+      facial:{ nose:'Button', eyeShape:'Almond', eyeColor:'Brown', lipShape:'Full', smile:'Slight Gap', expression:'Soft' },
+      skin:{ tone:'Olive', texture:'Minor Imperfections' },
+      hair:{ color:'Ash Brown', style:'Long Wavy', texture:'Wavy (2C)', accents:'None' },
+      clothing:'Casual/Everyday', accessories:'Minimal (1-2 items)', piercings:'Subtle (nose stud, small earrings)',
+      tattoos:{ amount:'One Small', style:'Fine-Line' }, flaw:[], flawIntensity:'Subtle',
+      scenery:'Coffee Shop', photoStyle:'iPhone Selfie (raw, casual, slight grain)', mood:'Confident', aesthetic:'Streetwear',
+      details:{}, openEditor:{}
+    };
+
+    const categoryOrder = ['ethnicity','age','bodyType','height','faceShape','facial','skin','hair','clothing','accessories','piercings','tattoos','flaw','scenery','photoStyle','mood','aesthetic'];
+
+    function labelFor(k){ return DB[k].label; }
+    function pick(arr){ return arr[Math.floor(Math.random()*arr.length)]; }
+
+    function detailText(key, value){
+      const map = {
+        ethnicity:v=>`heritage blend anchored in ${Array.isArray(v)?v.join(', '):v}, genetically plausible facial harmonics`,
+        age:v=>`apparent age ${v}, biologically credible skin elasticity and posture`,
+        bodyType:v=>`${v.toLowerCase()} frame with realistic distribution of muscle and fat`,
+        height:v=>`${v}, natural body proportions and limb ratios`,
+        faceShape:v=>`${v.toLowerCase()} facial structure with authentic asymmetry`,
+        clothing:v=>`${v.toLowerCase()} wardrobe, fabric folds, wear and micro-texture`,
+        accessories:v=>`${v.toLowerCase()} accessory density with believable material reflections`,
+        piercings:v=>`${v.toLowerCase()} piercings with realistic metal highlights`,
+        scenery:v=>`${v.toLowerCase()} setting with environmental continuity and lived-in context`,
+        photoStyle:v=>`${v}; camera simulation tokens prioritized for authenticity`,
+        mood:v=>`${v.toLowerCase()} affect with involuntary micro-expression cues`,
+        aesthetic:v=>`${v.toLowerCase()} archetype with subtle, non-costume signaling`
+      };
+      return map[key] ? map[key](value) : String(value);
+    }
+
+    function ensureDetails(){
+      categoryOrder.forEach(k=>{
+        const val = state[k];
+        if(k==='facial'||k==='skin'||k==='hair'||k==='tattoos'){
+          Object.entries(val).forEach(([sk,sv])=>{ state.details[`${k}.${sk}`] ||= detailText(sk, sv); });
+        } else {
+          state.details[k] ||= detailText(k,val);
+        }
+      });
+      state.details.flaw ||= state.flaw.length ? `imperfection markers: ${state.flaw.join(', ')}` : '';
+    }
+
+    function updateDetail(k,val){ state.details[k]=detailText(k,val); }
+
+    function renderNav(){
+      const nav = document.getElementById('categoryNav');
+      nav.innerHTML = categoryOrder.map(k=>`<button data-jump="${k}" class="text-xs md:text-sm px-3 py-1.5 rounded-full border border-white/15 hover:border-accent/60 hover:text-white text-zinc-300">${labelFor(k).replace(' (Required ⭐)','')}</button>`).join('');
+      nav.querySelectorAll('button').forEach(b=> b.onclick = ()=> document.getElementById('sec-'+b.dataset.jump).scrollIntoView({behavior:'smooth',block:'start'}));
+    }
+
+    function pillGroup(key, options, multi=false, max=Infinity){
+      const selected = state[key];
+      return `<div class="flex flex-wrap gap-2">${options.map(o=>{
+        const on = multi ? selected.includes(o) : selected===o;
+        return `<button data-key="${key}" data-value="${encodeURIComponent(o)}" class="pill px-3 py-1.5 rounded-full border text-sm ${on?'selected-pill':'border-white/20 text-zinc-300 hover:border-accent/60'}">${o}</button>`;
+      }).join('')}</div>`;
+    }
+
+    function dropdown(key, value, options){
+      return `<select data-dd="${key}" class="w-full mt-2 px-3 py-2 rounded-lg bg-black/30 border border-white/15 focus:outline-none focus:ring-2 focus:ring-accent/40">${options.map(o=>`<option ${o===value?'selected':''}>${o}</option>`).join('')}</select>`;
+    }
+
+    function card(key){
+      const cfg=DB[key];
+      const flawWarn = key==='flaw' && !state.flaw.length;
+      const base = `section-card rounded-xl p-3 border ${flawWarn?'border-red-500/80 bg-red-500/5':'border-white/10 bg-white/[.02]'}`;
+      let inner='';
+
+      if(cfg.sub){
+        inner = Object.entries(cfg.fields).map(([sk,opts])=>`
+          <div class="mb-2">
+            <label class="text-xs text-zinc-400">${sk}</label>
+            ${dropdown(`${key}.${sk}`, state[key][sk], opts)}
+            ${editor(`${key}.${sk}`)}
+          </div>`).join('');
+      } else if(key==='flaw') {
+        inner = pillGroup('flaw', cfg.options, true) + `<div class="mt-2">${dropdown('flawIntensity', state.flawIntensity, cfg.intensity)}</div>` + editor('flaw');
+      } else {
+        inner = pillGroup(key, cfg.options, !!cfg.multi, cfg.max||Infinity) + editor(key);
+      }
+
+      return `<article id="sec-${key}" class="${base}">
+        <div class="flex items-center justify-between gap-2 mb-2">
+          <h3 class="font-semibold ${flawWarn?'text-red-300':''}">${cfg.label}</h3>
+          <div class="flex items-center gap-2">
+            <button data-rand="${key}" class="text-xs px-2 py-1 rounded-md border border-white/15 hover:border-accent/70">🎲</button>
+          </div>
+        </div>
+        ${inner}
+      </article>`;
+    }
+
+    function editor(key){
+      const open = !!state.openEditor[key];
+      const txt = state.details[key] || '';
+      return `
+      <div class="mt-2">
+        <button data-expand="${key}" class="text-xs text-zinc-400 hover:text-zinc-200">${open?'▾':'▸'} Fine tune prompt text</button>
+        <div class="${open?'block':'hidden'} mt-1">
+          <textarea data-raw="${key}" rows="2" class="w-full text-xs rounded-lg bg-black/40 border border-white/15 p-2 focus:outline-none focus:ring-2 focus:ring-accent/30">${txt}</textarea>
+        </div>
+      </div>`;
+    }
+
+    function renderLeft(){
+      ensureDetails();
+      document.getElementById('leftPanel').innerHTML = categoryOrder.map(card).join('');
+      bindControls();
+    }
+
+    function clothingMap(style){
+      const m = {
+        'Casual/Everyday': {top:'fitted tee',bottom:'denim jeans'},
+        'Lingerie/Intimate': {top:'lace bralette',bottom:'matching brief'},
+        'Swimwear': {top:'triangle bikini top',bottom:'high-cut bikini bottom'},
+        'Gym/Athletic': {top:'sports bra',bottom:'compression leggings'},
+        'Dressed Up/Glam': {top:'silk corset',bottom:'tailored skirt'},
+        'Streetwear': {top:'oversized hoodie',bottom:'cargo pants'},
+        'Cottagecore': {top:'linen blouse',bottom:'flowing midi skirt'},
+        'Cyberpunk/Techwear': {top:'tech harness jacket',bottom:'strapped utility pants'},
+        'Goth/Alternative': {top:'black mesh top',bottom:'pleated dark skirt'},
+        'Professional': {top:'structured blazer',bottom:'high-waist trousers'},
+        'Cosplay/Fantasy': {top:'themed costume bodice',bottom:'matching fantasy skirt'}
+      };
+      return m[style] || {top:'fitted top',bottom:'tailored bottom'};
+    }
+
+    function accessoryMap(level){
+      return {
+        'None':[],
+        'Minimal (1-2 items)':['small earrings','minimal necklace'],
+        'Some (3-4 items)':['earrings','stacked rings','watch','layered necklace'],
+        'Loaded (5+ statement pieces)':['statement earrings','layered chains','rings','bracelets','anklet','waist chain']
+      }[level] || [];
+    }
+
+    function realismTokens(){
+      const env = envStacks[state.scenery] || ['natural environmental imperfections'];
+      const cam = cameraStacks[state.photoStyle] || cameraStacks.cinematic;
+      return { env, cam };
+    }
+
+    function buildJSON(){
+      const {env,cam} = realismTokens();
+      const flaws = state.flaw.length ? state.flaw.join(', ') : 'REQUIRED: select at least one flaw';
+      const cloth = clothingMap(state.clothing);
+      const acc = accessoryMap(state.accessories);
+
+      const out = {
+        subject: {
+          description: `${state.ethnicity.length?state.ethnicity.join(' / '):'Unspecified heritage'}, ${state.age}, ${state.bodyType.toLowerCase()}`,
+          age: state.age,
+          expression: { eyes: state.facial.expression, mouth: state.facial.smile, overall: state.mood },
+          hair: { color: state.hair.color, style: state.hair.style, texture: state.hair.texture },
+          body: { type: state.bodyType, height: state.height },
+          face: {
+            shape: state.faceShape,
+            features: `nose ${state.facial.nose}, ${state.facial.eyeShape} eyes (${state.facial.eyeColor}), ${state.facial.lipShape} lips`,
+            makeup: `aligned to ${state.aesthetic} aesthetic, realistic skin-through makeup`
+          },
+          skin: { tone: state.skin.tone, texture: state.skin.texture, flaws: flaws },
+          clothing: { top: { type: cloth.top, fit: 'realistic fabric tension' }, bottom: { type: cloth.bottom, fit: 'natural drape' } },
+          tattoos: { locations: state.tattoos.amount==='None' ? 'none' : 'visible but realistic placement', style: state.tattoos.style, details: state.tattoos.amount },
+          piercings: state.piercings
+        },
+        accessories: { level: state.accessories, items: acc },
+        photography: {
+          camera_style: state.photoStyle,
+          lighting: state.scenery.includes('golden hour') ? 'golden hour natural' : 'practical mixed realistic lighting',
+          angle: state.photoStyle.includes('Selfie') || state.photoStyle.includes('Mirror') ? 'arm-length perspective' : 'natural candid perspective',
+          shot_type: state.photoStyle,
+          texture: 'micro-contrast skin detail, subtle grain',
+          aspect_ratio: state.photoStyle.includes('9:16') ? '9:16' : '4:5'
+        },
+        background: {
+          setting: state.scenery,
+          elements: env,
+          atmosphere: `${state.mood} ${state.aesthetic}`,
+          lighting: state.scenery.includes('Nightlife') ? 'mixed neon practicals' : 'naturalistic available light'
+        },
+        flaw: {
+          type: state.flaw,
+          intensity: state.flawIntensity,
+          description: `${state.flawIntensity} visibility imperfection profile: ${flaws}`
+        },
+        vibe: { energy: state.mood, mood: state.mood, aesthetic: state.aesthetic },
+        negative_prompt: negativeBlock,
+        meta_tokens: `${cam}; ${antiAI}; ${godStack}; env realism: ${env.join(', ')}`
+      };
+      return out;
+    }
+
+    function refreshJSON(){
+      const obj = buildJSON();
+      document.getElementById('jsonOut').textContent = JSON.stringify(obj, null, 2);
+      document.getElementById('flawBadge').textContent = state.flaw.length ? `Flaw set: ${state.flaw.length}` : 'Flaw required';
+      document.getElementById('flawBadge').className = `text-xs px-2 py-1 rounded-full border ${state.flaw.length?'bg-emerald-500/20 border-emerald-400/50 text-emerald-300':'bg-red-500/20 border-red-400/50 text-red-300'}`;
+    }
+
+    function bindControls(){
+      document.querySelectorAll('[data-key]').forEach(btn=>btn.onclick=()=>{
+        const key=btn.dataset.key, val=decodeURIComponent(btn.dataset.value);
+        if(key==='ethnicity'){
+          const arr=state.ethnicity;
+          const i=arr.indexOf(val);
+          if(i>-1) arr.splice(i,1);
+          else if(arr.length<3) arr.push(val);
+          updateDetail('ethnicity', arr);
+        } else if(key==='flaw'){
+          const arr=state.flaw; const i=arr.indexOf(val); if(i>-1) arr.splice(i,1); else arr.push(val);
+          state.details.flaw = arr.length ? `imperfection markers: ${arr.join(', ')}` : '';
+        } else {
+          state[key]=val; updateDetail(key,val);
+        }
+        renderLeft(); refreshJSON();
+      });
+
+      document.querySelectorAll('[data-dd]').forEach(el=>el.onchange=(e)=>{
+        const k=e.target.dataset.dd, v=e.target.value;
+        if(k.includes('.')){ const [p,c]=k.split('.'); state[p][c]=v; state.details[k]=detailText(c,v); }
+        else { state[k]=v; updateDetail(k,v); }
+        refreshJSON(); renderLeft();
+      });
+
+      document.querySelectorAll('[data-expand]').forEach(el=>el.onclick=()=>{ state.openEditor[el.dataset.expand]=!state.openEditor[el.dataset.expand]; renderLeft(); });
+      document.querySelectorAll('[data-raw]').forEach(el=>el.oninput=(e)=>{ state.details[e.target.dataset.raw]=e.target.value; refreshJSON(); });
+      document.querySelectorAll('[data-rand]').forEach(el=>el.onclick=()=> randomizeCategory(el.dataset.rand));
+    }
+
+    function randomizeCategory(key){
+      const cfg=DB[key];
+      if(cfg.sub){ Object.keys(cfg.fields).forEach(sk=> state[key][sk] = pick(cfg.fields[sk])); }
+      else if(key==='ethnicity'){ state.ethnicity = [pick(cfg.options), pick(cfg.options), pick(cfg.options)].filter((v,i,a)=>a.indexOf(v)===i).slice(0,3); }
+      else if(key==='flaw'){ state.flaw=[pick(cfg.options)]; state.flawIntensity=pick(cfg.intensity); }
+      else state[key]=pick(cfg.options);
+      renderLeft(); refreshJSON();
+    }
+
+    function randomizeAll(){ categoryOrder.forEach(k=>randomizeCategory(k)); }
+
+    function toast(msg){
+      const t=document.getElementById('toast');
+      t.textContent=msg; t.classList.remove('opacity-0','translate-y-2');
+      setTimeout(()=>t.classList.add('opacity-0','translate-y-2'),1600);
+    }
+
+    function storageKey(){ return 'oats.personas.v1'; }
+    function getPersonas(){ try{return JSON.parse(localStorage.getItem(storageKey())||'{}')}catch{return {}} }
+    function setPersonas(v){ localStorage.setItem(storageKey(), JSON.stringify(v)); }
+
+    function renderPersonaList(){
+      const sel=document.getElementById('loadPersona');
+      const data=getPersonas();
+      sel.innerHTML = '<option value="">Load Persona…</option>' + Object.keys(data).map(k=>`<option>${k}</option>`).join('');
+    }
+
+    document.getElementById('copyBtn').onclick=async()=>{
+      await navigator.clipboard.writeText(document.getElementById('jsonOut').textContent);
+      toast('JSON copied to clipboard');
+    };
+
+    document.getElementById('saveBtn').onclick=()=>{
+      const name=prompt('Persona name?');
+      if(!name) return;
+      const db=getPersonas(); db[name]=JSON.parse(JSON.stringify(state)); setPersonas(db); renderPersonaList(); toast('Persona saved');
+    };
+
+    document.getElementById('loadPersona').onchange=(e)=>{
+      const name=e.target.value; if(!name) return;
+      const db=getPersonas(); if(!db[name]) return;
+      Object.assign(state, db[name]); renderLeft(); refreshJSON(); toast('Persona loaded');
+    };
+
+    document.getElementById('randomAllBtn').onclick=randomizeAll;
+
+    renderNav();
+    renderLeft();
+    refreshJSON();
+    renderPersonaList();
+  </script>
+</body>
+</html>
